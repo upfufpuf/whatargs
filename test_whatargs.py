@@ -1,4 +1,7 @@
 """python test_whatargs.py - the rules, then the real shells found on this computer."""
+import os
+import tempfile
+
 import whatargs as w
 
 FAILED = []
@@ -27,6 +30,25 @@ got = w.names(w.split("A=1 B='2 3' prog C=4"))
 ck("only the variables in front count", got == ["A", "B"], got)
 for sh in ("cmd", "powershell", "pwsh"):
     ck("%s never runs NAME=value as a program" % sh, bool(w.refusal(sh, w.split("format=json prog"))))
+
+for script, want in (
+        ("node --test 'dist/test/**/*.test.js'", "matches no files"), ("mocha 'a b'", "single quotes"),
+        ("NODE_ENV=test mocha", "NAME=value"), ("tsc && A=1 mocha", "NAME=value"), ("export A=1 && x", "export"),
+        ("echo $npm_package_version", "fill in $npm_package_version")):
+    got = w.script_problems(script)
+    ck("script warned: " + script, len(got) == 1 and want in got[0], got)
+for script in ('node --test "dist/**/*.test.js"', "cross-env A=1 node --test '**/*.js'", "eslint src/ test/ --max-warnings=0",
+               "node -e \"console.log('hi')\"", "vite build --mode=production", "tsc || exit 1",
+               "echo 'use the new command' && exit 1"):
+    got = w.script_problems(script)
+    ck("script fine: " + script, got == [], got)
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "package.json")
+    for text, code in (('{"scripts": {"test": "node --test \'a/*.js\'"}}', 1), ('{"scripts": {"test": "node --test"}}', 0),
+                       ('{"packageManager": "yarn@4.1.0", "scripts": {"test": "A=1 x"}}', 0), ("{", 2)):
+        with open(f, "w", encoding="utf-8") as h:
+            h.write(text)
+        ck("--scripts exit code %d" % code, w.scripts(d) == code)
 
 shells = w.find()
 print("shells here:", ", ".join(shells) or "none")

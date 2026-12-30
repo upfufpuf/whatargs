@@ -8,6 +8,7 @@ the arguments each one passes on. Your program is NOT run: a stand-in that only 
   whatargs.py              then paste the command and press Enter
   whatargs.py FILE         read the command from the first line of FILE
   whatargs.py --json       machine readable output (can be combined with FILE)
+  whatargs.py --scripts package.json     warn about npm scripts that break on Windows; runs nothing
 
 Do not pass the command as an argument: your own shell would change it before whatargs sees it.
 Exit code: 0 = every shell passes the same thing, 1 = they differ or one fails, 2 = the line was not run.
@@ -224,6 +225,52 @@ def check(line, shells=None):
         return {s: j.result() for s, j in jobs.items()}
 
 
+def script_problems(text):
+    """What goes wrong when npm on Windows hands this script to cmd. Reads the text only; nothing is run."""
+    out = []
+    bare = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)      # inside double quotes the rest is safe
+    for part in re.split(r"&&|\|\|?|&", bare):
+        part = part.strip()
+        if re.match(r"%s=\S*\s+\S" % NAME, part):
+            out.append("NAME=value in front of a program does not work in cmd: %s" % part.split()[0])
+        if EXPORT.match(part):
+            out.append("export is not a command in cmd")
+        if re.search(r"(?:^|\s)cross-env\s", part):      # it removes single quotes and fills in $NAME itself
+            continue
+        if part.startswith("echo "):      # shows the quotes, breaks nothing
+            continue
+        for q in re.findall(r"(?:^|(?<=[\s=]))'[^']*'", part):
+            out.append("cmd passes single quotes on as text: %s" % q
+                       + (" (a pattern like this matches no files; node --test then runs 0 tests and still passes)"
+                          if "*" in q else ""))
+        for v in re.findall(r"\$\{?%s\}?" % NAME, part):
+            out.append("cmd does not fill in %s" % v)
+    return list(dict.fromkeys(out))
+
+
+def scripts(path):
+    """Prints the npm scripts that break on Windows. 0 = none, 1 = some, 2 = the file cannot be read."""
+    path = os.path.join(path, "package.json") if os.path.isdir(path) else path
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        found = {k: v for k, v in (data.get("scripts") or {}).items() if isinstance(v, str)}
+    except (OSError, ValueError, AttributeError) as e:
+        print("cannot read %s: %s" % (path, e))
+        return 2
+    manager = str(data.get("packageManager") or "")
+    if re.match(r"yarn@([2-9]|\d\d)|bun@", manager):
+        print("%s runs scripts in its own shell, not in cmd; not checked" % manager.split("+")[0])
+        return 0
+    bad = {k: p for k, p in ((k, script_problems(v)) for k, v in found.items()) if p}
+    for k, problems in bad.items():
+        print("%s: %s" % (k, found[k]))
+        for x in problems:
+            print("  ! " + x)
+    print("%d of %d scripts break on Windows" % (len(bad), len(found)))
+    return 1 if bad else 0
+
+
 def stand_in():
     """Write down what arrived and do nothing else."""
     wanted = [n for n in os.environ.get("WHATARGS_NAMES", "").split(",") if n]
@@ -235,12 +282,14 @@ def stand_in():
 def main():
     if os.environ.get("WHATARGS_REPORT"):
         return stand_in()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    if len(sys.argv) == 3 and sys.argv[1] == "--scripts":
+        return scripts(sys.argv[2])
     args = [a for a in sys.argv[1:] if a != "--json"]
     if args and (len(args) > 1 or not os.path.isfile(args[0])):
         print(__doc__)
         return 0 if args[0] in ("-h", "--help") else 2
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     if args:
         with open(args[0], encoding="utf-8-sig") as f:
             line = f.readline()

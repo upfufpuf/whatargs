@@ -56,6 +56,22 @@ It also shows `"my docs\" --quiet` arriving as one argument, and JSON losing its
 The exit code is 0 when every shell passes the same thing, 1 when they differ or one fails, and 2 when the
 line was not run. `--json` gives machine readable output.
 
+## Check npm scripts
+
+```sh
+python whatargs.py --scripts package.json
+```
+
+```
+test: node --test 'dist/test/**/*.test.js'
+  ! cmd passes single quotes on as text: 'dist/test/**/*.test.js' (a pattern like this matches no files; node --test then runs 0 tests and still passes)
+1 of 7 scripts break on Windows
+```
+
+npm on Windows runs scripts through cmd, whatever shell you use yourself. This reads the scripts and runs nothing.
+It warns about single quotes, `NAME=value` in front of a program, `export` and `$NAME`. It exits with 1 if it finds
+any, so it fits in CI. It does not know about Unix-only programs such as `rm`, or a `script-shell` setting in `.npmrc`.
+
 ## Limits
 
 - It only tests the shells on this computer: cmd, Windows PowerShell, PowerShell 7, bash (Git Bash on Windows) and zsh.
