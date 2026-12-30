@@ -237,9 +237,8 @@ def script_problems(text):
             out.append("export is not a command in cmd")
         if re.search(r"(?:^|\s)cross-env\s", part):      # it removes single quotes and fills in $NAME itself
             continue
-        if part.startswith("echo "):      # shows the quotes, breaks nothing
-            continue
-        for q in re.findall(r"(?:^|(?<=[\s=]))'[^']*'", part):
+        quoted = [] if part.startswith("echo ") else re.findall(r"(?:^|(?<=[\s=]))'[^']*'", part)      # echo only shows them
+        for q in quoted:
             out.append("cmd passes single quotes on as text: %s" % q
                        + (" (a pattern like this matches no files; node --test then runs 0 tests and still passes)"
                           if "*" in q else ""))
