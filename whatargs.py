@@ -121,6 +121,8 @@ def find():
     """{shell: path} of the shells on this computer."""
     out = {}
     for s in ("cmd", "powershell", "pwsh", "bash", "zsh"):
+        if s == "powershell" and not WINDOWS:      # elsewhere it is only another name for pwsh
+            continue
         p = shutil.which(s)
         if s == "bash" and WINDOWS:      # System32 and WindowsApps hold the WSL launcher, which runs Linux programs
             git = shutil.which("git")
